@@ -173,6 +173,14 @@ export function useUnlockedAttachments({
     }
   }, [onFailure, pasteId, pasteKey, reportFailures]);
 
+  const open = useCallback(async () => {
+    try {
+      await load();
+    } catch (cause) {
+      if (mounted.current) onFailure(messageOf(cause));
+    }
+  }, [load, onFailure]);
+
   useEffect(() => {
     loadController.current?.abort();
     cached.current = initialAttachments;
@@ -195,14 +203,11 @@ export function useUnlockedAttachments({
     };
   }, [initialAttachments, load, loadOnMount, onFailure]);
 
-  async function toggle() {
-    if (attachments !== null) {
-      loadController.current?.abort();
-      setAttachments(null);
-      return;
-    }
-    await load();
-  }
+  const close = useCallback(() => {
+    if (loadOnMount) return;
+    loadController.current?.abort();
+    setAttachments(null);
+  }, [loadOnMount]);
 
   function remove(id: string) {
     const remaining = (cached.current ?? []).filter((item) => item.stored.id !== id);
@@ -210,5 +215,5 @@ export function useUnlockedAttachments({
     setAttachments((current) => current === null ? null : remaining);
   }
 
-  return { attachments, load, loading, remove, toggle };
+  return { attachments, close, loading, open, remove };
 }

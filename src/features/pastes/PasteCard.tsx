@@ -22,11 +22,12 @@ import {
   ShareNetworkIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { requestApi } from "../../effect/runtime";
 import { downloadAttachment, type UnlockedAttachment } from "../../lib/attachments";
 import { formatBytes, formatDate, formatExpiry, messageOf } from "../../lib/format";
+import type { VaultPanel } from "../../lib/routes";
 import { NoContentResponse } from "../../../shared/schema/api";
 import { itemKindOf } from "../../../shared/protocol/pastes";
 import type { ShareSummary } from "./share-state";
@@ -38,14 +39,17 @@ const AttachmentList = lazy(() => import("../../components/AttachmentList").then
 
 export function PasteCard({
   paste,
+  panel,
+  onPanelChange,
   onShare,
   onDelete,
 }: {
   paste: UnlockedPaste;
+  panel: VaultPanel | null;
+  onPanelChange: (panel: VaultPanel | null) => void;
   onShare: () => Promise<{ share: ShareSummary; url: string }>;
   onDelete: () => void;
 }) {
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [copiedPaste, setCopiedPaste] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -57,9 +61,10 @@ export function PasteCard({
   const fileItem = itemKindOf(paste.payload) === "files";
   const {
     attachments,
+    close: closeFiles,
     loading: loadingFiles,
+    open: openFiles,
     remove: removeAttachment,
-    toggle: toggleFiles,
   } = useUnlockedAttachments({
     pasteId: paste.stored.id,
     pasteKey: paste.pasteKey,
@@ -69,20 +74,33 @@ export function PasteCard({
     onFailure: setPanelError,
   });
   const {
+    close: closeShares,
     copy: copyShareLink,
     create: createShare,
     generatedShares,
     loading: loadingShares,
+    open: openShares,
     revoke: revokeShare,
     revokingId: revokingShareId,
     shares,
     sharing,
-    toggle: toggleShares,
   } = usePasteShares({
     pasteId: paste.stored.id,
     createEnvelope: onShare,
     onError: setPanelError,
   });
+  const detailsOpen = panel === "details" || (fileItem && panel === "attachments");
+
+  useEffect(() => {
+    if (panel === "links") void openShares();
+    else closeShares();
+  }, [closeShares, openShares, panel]);
+
+  useEffect(() => {
+    if (panel === "attachments") void openFiles();
+    else closeFiles();
+  }, [closeFiles, openFiles, panel]);
+
   const primaryAttachment = attachments?.length === 1 ? attachments[0] : null;
   const generatedFileTitle = fileItem && (
     paste.payload.title === "File drop" ||
@@ -163,7 +181,11 @@ export function PasteCard({
   }
 
   function openFileDetails() {
-    setDetailsOpen(true);
+    onPanelChange("details");
+  }
+
+  async function createShareLink() {
+    if (await createShare()) onPanelChange("links");
   }
 
   const revokingSelectedShare = Boolean(shareToRevoke && revokingShareId === shareToRevoke.id);
@@ -180,7 +202,7 @@ export function PasteCard({
           className="vault-summary"
           aria-expanded={detailsOpen}
           aria-controls={detailPanelId}
-          onClick={() => setDetailsOpen((open) => !open)}
+          onClick={() => onPanelChange(detailsOpen ? null : "details")}
         >
           <strong>{displayTitle}</strong>
           <span>{itemSummary} · Updated {formatDate(paste.stored.updatedAt)} · {formatExpiry(paste.stored.expiresAt)}</span>
@@ -232,14 +254,14 @@ export function PasteCard({
               </ActionIcon>
             </>
           )}
-          <Button className="desktop-vault-action" size="sm" leftSection={<ShareNetworkIcon />} loading={sharing} onClick={createShare}>Share</Button>
+          <Button className="desktop-vault-action" size="sm" leftSection={<ShareNetworkIcon />} loading={sharing} onClick={() => void createShareLink()}>Share</Button>
           <ActionIcon
             className="mobile-vault-action"
             size="lg"
             variant="default"
             loading={sharing}
             aria-label={`Share ${displayTitle}`}
-            onClick={createShare}
+            onClick={() => void createShareLink()}
           >
             <ShareNetworkIcon />
           </ActionIcon>
@@ -250,12 +272,20 @@ export function PasteCard({
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown className="vault-actions-menu">
-              <Menu.Item leftSection={<KeyIcon />} disabled={loadingShares} onClick={toggleShares}>
-                {loadingShares ? "Loading links…" : shares === null ? "Manage links" : "Hide links"}
+              <Menu.Item
+                leftSection={<KeyIcon />}
+                disabled={loadingShares}
+                onClick={() => onPanelChange(panel === "links" ? null : "links")}
+              >
+                {loadingShares ? "Loading links…" : panel === "links" ? "Hide links" : "Manage links"}
               </Menu.Item>
               {!fileItem && (
-                <Menu.Item leftSection={<PaperclipIcon />} disabled={loadingFiles} onClick={toggleFiles}>
-                  {loadingFiles ? "Loading attachments…" : attachments === null ? "Attachments" : "Hide attachments"}
+                <Menu.Item
+                  leftSection={<PaperclipIcon />}
+                  disabled={loadingFiles}
+                  onClick={() => onPanelChange(panel === "attachments" ? null : "attachments")}
+                >
+                  {loadingFiles ? "Loading attachments…" : panel === "attachments" ? "Hide attachments" : "Attachments"}
                 </Menu.Item>
               )}
               <Menu.Divider />
@@ -269,7 +299,7 @@ export function PasteCard({
 
       {panelError && <div className="share-error">{panelError}</div>}
 
-      {shares !== null && (
+      {panel === "links" && shares !== null && (
         <div className="share-list" id={sharePanelId}>
           <div>
             <strong>Encrypted share links</strong>
@@ -325,7 +355,7 @@ export function PasteCard({
         <div className="file-item-status" id={detailPanelId}>Decrypting files…</div>
       )}
 
-      {attachments && (!fileItem || detailsOpen) && (
+      {attachments && (fileItem ? detailsOpen : panel === "attachments") && (
         <Suspense fallback={<div className="file-item-status">Opening files…</div>}>
           <AttachmentList
             attachments={attachments}

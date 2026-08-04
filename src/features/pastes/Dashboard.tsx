@@ -28,6 +28,8 @@ import { browserRuntime, requestApi } from "../../effect/runtime";
 import { jsonBody } from "../../lib/api";
 import { createShareEnvelope } from "../../lib/crypto";
 import { messageOf } from "../../lib/format";
+import type { VaultLocation, VaultPanel } from "../../lib/routes";
+import { navigateVault, replaceVaultLocation, useVaultLocation } from "../../lib/useVaultLocation";
 import {
   AccountDeletionResponse,
   NoContentResponse,
@@ -35,7 +37,7 @@ import {
 } from "../../../shared/schema/api";
 import type { MeResponse } from "../../../shared/protocol/auth";
 import type { AppConfig } from "../../../shared/protocol/config";
-import { itemKindOf, type ItemKind } from "../../../shared/protocol/pastes";
+import { itemKindOf } from "../../../shared/protocol/pastes";
 import { PasteCard } from "./PasteCard";
 import type { UnlockedPaste } from "./types";
 import { loadOwnedPastesEffect } from "./useUnlockedAttachments";
@@ -62,8 +64,12 @@ export function Dashboard({
   const [error, setError] = useState<string | null>(null);
   const [failedPasteCount, setFailedPasteCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
-  const [creator, setCreator] = useState<ItemKind | "choose" | null>(null);
-  const [view, setView] = useState<"vault" | "settings">("vault");
+  const requestedLocation = useVaultLocation();
+  const location: VaultLocation = requestedLocation ?? { type: "vault" };
+  const creator = location.type === "create" ? location.creator : null;
+  const view = location.type === "settings" ? "settings" : "vault";
+  const selectedItemId = location.type === "item" ? location.itemId : null;
+  const selectedPanel = location.type === "item" ? location.panel : null;
   const [addingPasskey, setAddingPasskey] = useState(false);
   const [accountDeleteOpened, setAccountDeleteOpened] = useState(false);
   const [accountDeleteConfirmation, setAccountDeleteConfirmation] = useState("");
@@ -100,9 +106,20 @@ export function Dashboard({
   }, [accountKey]);
 
   useEffect(() => {
+    if (requestedLocation === null) replaceVaultLocation({ type: "vault" });
+  }, [requestedLocation]);
+
+  useEffect(() => {
     void loadPastes();
     return () => loadController.current?.abort();
   }, [loadPastes]);
+
+  useEffect(() => {
+    if (loading || selectedItemId === null) return;
+    if (!pastes.some((paste) => paste.stored.id === selectedItemId)) {
+      replaceVaultLocation({ type: "vault" });
+    }
+  }, [loading, pastes, selectedItemId]);
 
   function openPasteDelete(paste: UnlockedPaste) {
     setError(null);
@@ -117,6 +134,7 @@ export function Dashboard({
     try {
       await requestApi(`/api/pastes/${pasteToDelete.stored.id}`, NoContentResponse, { method: "DELETE" });
       setPastes((current) => current.filter((item) => item.stored.id !== pasteToDelete.stored.id));
+      if (selectedItemId === pasteToDelete.stored.id) replaceVaultLocation({ type: "vault" });
       setPasteDeleteOpened(false);
     } catch (cause) {
       setError(messageOf(cause));
@@ -216,7 +234,7 @@ export function Dashboard({
               { value: "vault", label: "Vault" },
               { value: "settings", label: "Settings", disabled: creator !== null },
             ]}
-            onChange={(value) => setView(value as "vault" | "settings")}
+            onChange={(value) => navigateVault(value === "settings" ? { type: "settings" } : { type: "vault" })}
           />
           <AppearanceControls />
         </div>
@@ -250,7 +268,7 @@ export function Dashboard({
           size="lg"
           leftSection={<PlusIcon />}
           disabled={creator !== null}
-          onClick={() => setCreator("choose")}
+          onClick={() => navigateVault({ type: "create", creator: "choose" })}
         >
           Create
         </Button>
@@ -265,15 +283,15 @@ export function Dashboard({
               <h2>Create something encrypted</h2>
               <p>Choose what you want to share. You can change your mind before saving.</p>
             </div>
-            <Button variant="subtle" onClick={() => setCreator(null)}>Cancel</Button>
+            <Button variant="subtle" onClick={() => navigateVault({ type: "vault" })}>Cancel</Button>
           </div>
           <div className="create-choice-grid">
-            <UnstyledButton type="button" onClick={() => setCreator("paste")}>
+            <UnstyledButton type="button" onClick={() => navigateVault({ type: "create", creator: "paste" })}>
               <FileTextIcon size={28} weight="duotone" />
               <strong>Text paste</strong>
               <span>Share text or code, with optional file attachments.</span>
             </UnstyledButton>
-            <UnstyledButton type="button" onClick={() => setCreator("files")}>
+            <UnstyledButton type="button" onClick={() => navigateVault({ type: "create", creator: "files" })}>
               <UploadSimpleIcon size={28} weight="duotone" />
               <strong>File drop</strong>
               <span>Share one or more files without creating a paste.</span>
@@ -290,11 +308,11 @@ export function Dashboard({
             kind={creator}
             limits={config.limits}
             onCreated={async () => {
-              setCreator(null);
+              navigateVault({ type: "vault" });
               setNotice(creator === "files" ? "File drop encrypted and uploaded." : "Paste encrypted and saved.");
               await loadPastes();
             }}
-            onCancel={() => setCreator("choose")}
+            onCancel={() => navigateVault({ type: "create", creator: "choose" })}
           />
         </Suspense>
       )}
@@ -315,13 +333,25 @@ export function Dashboard({
               <LockKeyIcon size={32} weight="duotone" />
               <h2>Your vault is empty</h2>
               <p>Create a text paste or file drop. Everything is encrypted before it leaves your browser.</p>
-              <Button variant="filled" leftSection={<PlusIcon />} onClick={() => setCreator("choose")}>Create your first item</Button>
+              <Button variant="filled" leftSection={<PlusIcon />} onClick={() => navigateVault({ type: "create", creator: "choose" })}>Create your first item</Button>
             </Paper>
           ) : null
         ) : (
-          pastes.map((paste) => (
-            <PasteCard key={paste.stored.id} paste={paste} onShare={() => sharePaste(paste)} onDelete={() => openPasteDelete(paste)} />
-          ))
+          pastes.map((paste) => {
+            const panel: VaultPanel | null = selectedItemId === paste.stored.id ? selectedPanel : null;
+            return (
+              <PasteCard
+                key={paste.stored.id}
+                paste={paste}
+                panel={panel}
+                onPanelChange={(nextPanel) => navigateVault(nextPanel
+                  ? { type: "item", itemId: paste.stored.id, panel: nextPanel }
+                  : { type: "vault" })}
+                onShare={() => sharePaste(paste)}
+                onDelete={() => openPasteDelete(paste)}
+              />
+            );
+          })
         )}
       </section>
 

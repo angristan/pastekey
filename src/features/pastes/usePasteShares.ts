@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { requestApi } from "../../effect/runtime";
 import { messageOf } from "../../lib/format";
@@ -15,45 +15,57 @@ export function usePasteShares({
   onError: (message: string | null) => void;
 }) {
   const [shares, setShares] = useState<ShareSummary[] | null>(null);
+  const sharesRef = useRef<ShareSummary[] | null>(null);
+  const loadingRef = useRef(false);
   const [generatedShares, setGeneratedShares] = useState<GeneratedShare[]>([]);
   const [sharing, setSharing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     const result = await requestApi(`/api/pastes/${pasteId}/shares`, ShareListResponse);
     return result.shares;
-  }
+  }, [pasteId]);
 
-  async function toggle() {
-    if (shares !== null) {
-      setShares(null);
-      return;
-    }
+  const close = useCallback(() => {
+    sharesRef.current = null;
+    setShares(null);
+  }, []);
+
+  const open = useCallback(async () => {
+    if (sharesRef.current !== null || loadingRef.current) return;
+    loadingRef.current = true;
     onError(null);
     setLoading(true);
     try {
-      setShares(await load());
+      const loaded = await load();
+      sharesRef.current = loaded;
+      setShares(loaded);
     } catch (cause) {
       onError(messageOf(cause));
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
-  }
+  }, [load, onError]);
 
   async function create() {
     onError(null);
     setSharing(true);
     try {
-      const existing = shares ?? await load();
+      const existing = sharesRef.current ?? await load();
       const created = await createEnvelope();
-      setShares(mergeShares([created.share], existing));
+      const merged = mergeShares([created.share], existing);
+      sharesRef.current = merged;
+      setShares(merged);
       setGeneratedShares((current) => [
         { shareId: created.share.id, url: created.url, copied: false },
         ...current,
       ]);
+      return true;
     } catch (cause) {
       onError(messageOf(cause));
+      return false;
     } finally {
       setSharing(false);
     }
@@ -75,7 +87,11 @@ export function usePasteShares({
     setRevokingId(id);
     try {
       await requestApi(`/api/pastes/${pasteId}/shares/${id}`, NoContentResponse, { method: "DELETE" });
-      setShares((current) => current?.filter((item) => item.id !== id) ?? []);
+      setShares((current) => {
+        const remaining = current?.filter((item) => item.id !== id) ?? [];
+        sharesRef.current = remaining;
+        return remaining;
+      });
       setGeneratedShares((current) => current.filter(({ shareId }) => shareId !== id));
       return true;
     } catch (cause) {
@@ -90,11 +106,12 @@ export function usePasteShares({
     copy,
     create,
     generatedShares,
+    close,
     loading,
+    open,
     revoke,
     revokingId,
     shares,
     sharing,
-    toggle,
   };
 }
