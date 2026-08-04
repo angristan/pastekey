@@ -1,11 +1,19 @@
-import { Button } from "@cloudflare/kumo/components/button";
-import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
-import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import {
-  CaretDownIcon,
+  ActionIcon,
+  Alert,
+  Button,
+  Group,
+  Menu,
+  Modal,
+  Paper,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
+import {
   CheckIcon,
   CopyIcon,
-  DotsThreeVerticalIcon,
+  DotsThreeIcon,
   DownloadSimpleIcon,
   FileIcon,
   FileTextIcon,
@@ -41,6 +49,11 @@ export function PasteCard({
   const [panelError, setPanelError] = useState<string | null>(null);
   const [copiedPaste, setCopiedPaste] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [attachmentRemoveOpened, setAttachmentRemoveOpened] = useState(false);
+  const [attachmentToRemove, setAttachmentToRemove] = useState<UnlockedAttachment | null>(null);
+  const [removingAttachment, setRemovingAttachment] = useState(false);
+  const [revokeOpened, setRevokeOpened] = useState(false);
+  const [shareToRevoke, setShareToRevoke] = useState<ShareSummary | null>(null);
   const fileItem = itemKindOf(paste.payload) === "files";
   const {
     attachments,
@@ -88,14 +101,40 @@ export function PasteCard({
         : `${attachments.length} ${attachments.length === 1 ? "file" : "files"}`
     : paste.payload.language;
 
-  async function removeFile(attachment: UnlockedAttachment) {
-    if (!window.confirm(`Remove “${attachment.metadata.name}” from this item? This cannot be undone.`)) return;
-    await requestApi(
-      `/api/pastes/${paste.stored.id}/files/${attachment.stored.id}`,
-      NoContentResponse,
-      { method: "DELETE" },
-    );
-    removeAttachment(attachment.stored.id);
+  async function requestFileRemoval(attachment: UnlockedAttachment) {
+    setPanelError(null);
+    setAttachmentToRemove(attachment);
+    setAttachmentRemoveOpened(true);
+  }
+
+  async function removeFile() {
+    if (!attachmentToRemove || removingAttachment) return;
+    setRemovingAttachment(true);
+    setPanelError(null);
+    try {
+      await requestApi(
+        `/api/pastes/${paste.stored.id}/files/${attachmentToRemove.stored.id}`,
+        NoContentResponse,
+        { method: "DELETE" },
+      );
+      removeAttachment(attachmentToRemove.stored.id);
+      setAttachmentRemoveOpened(false);
+    } catch (cause) {
+      setPanelError(messageOf(cause));
+    } finally {
+      setRemovingAttachment(false);
+    }
+  }
+
+  function requestShareRevoke(share: ShareSummary) {
+    setPanelError(null);
+    setShareToRevoke(share);
+    setRevokeOpened(true);
+  }
+
+  async function revokeShareLink() {
+    if (!shareToRevoke || revokingShareId === shareToRevoke.id) return;
+    if (await revokeShare(shareToRevoke.id)) setRevokeOpened(false);
   }
 
   async function copyPaste() {
@@ -127,13 +166,16 @@ export function PasteCard({
     setDetailsOpen(true);
   }
 
+  const revokingSelectedShare = Boolean(shareToRevoke && revokingShareId === shareToRevoke.id);
+
   return (
-    <LayerCard className="vault-item">
+    <>
+      <Paper className="vault-item">
       <div className="vault-row">
         <span className="vault-kind-icon" aria-hidden="true">
-          {fileItem ? <FileIcon weight="duotone" /> : <FileTextIcon weight="duotone" />}
+          {fileItem ? <FileIcon /> : <FileTextIcon />}
         </span>
-        <button
+        <UnstyledButton
           type="button"
           className="vault-summary"
           aria-expanded={detailsOpen}
@@ -142,101 +184,86 @@ export function PasteCard({
         >
           <strong>{displayTitle}</strong>
           <span>{itemSummary} · Updated {formatDate(paste.stored.updatedAt)} · {formatExpiry(paste.stored.expiresAt)}</span>
-        </button>
+        </UnstyledButton>
         <div className="vault-actions">
           {fileItem ? (
             primaryAttachment ? (
               <>
-                <Button className="desktop-vault-action" size="sm" icon={DownloadSimpleIcon} loading={downloading} onClick={downloadPrimaryFile}>Download</Button>
-                <Button
+                <Button className="desktop-vault-action" size="sm" leftSection={<DownloadSimpleIcon />} loading={downloading} onClick={downloadPrimaryFile}>Download</Button>
+                <ActionIcon
                   className="mobile-vault-action"
-                  size="sm"
-                  shape="square"
-                  icon={DownloadSimpleIcon}
+                  size="lg"
+                  variant="default"
                   loading={downloading}
                   aria-label={`Download ${displayTitle}`}
                   onClick={downloadPrimaryFile}
-                />
+                >
+                  <DownloadSimpleIcon />
+                </ActionIcon>
               </>
             ) : (
               <>
                 <Button className="desktop-vault-action" size="sm" loading={attachments === null} onClick={openFileDetails}>View files</Button>
-                <Button
+                <ActionIcon
                   className="mobile-vault-action"
-                  size="sm"
-                  shape="square"
-                  icon={FileIcon}
+                  size="lg"
+                  variant="default"
                   loading={attachments === null}
                   aria-label={`View files in ${displayTitle}`}
                   onClick={openFileDetails}
-                />
+                >
+                  <FileIcon />
+                </ActionIcon>
               </>
             )
           ) : (
             <>
-              <Button className="desktop-vault-action" size="sm" icon={copiedPaste ? CheckIcon : CopyIcon} onClick={copyPaste}>
+              <Button className="desktop-vault-action" size="sm" leftSection={copiedPaste ? <CheckIcon /> : <CopyIcon />} onClick={copyPaste}>
                 {copiedPaste ? "Copied" : "Copy"}
               </Button>
-              <Button
+              <ActionIcon
                 className="mobile-vault-action"
-                size="sm"
-                shape="square"
-                icon={copiedPaste ? CheckIcon : CopyIcon}
+                size="lg"
+                variant="default"
                 aria-label={copiedPaste ? `${displayTitle} copied` : `Copy ${displayTitle}`}
                 onClick={copyPaste}
-              />
+              >
+                {copiedPaste ? <CheckIcon /> : <CopyIcon />}
+              </ActionIcon>
             </>
           )}
-          <Button className="desktop-vault-action" size="sm" variant="ghost" icon={ShareNetworkIcon} loading={sharing} onClick={createShare}>Share</Button>
-          <Button
+          <Button className="desktop-vault-action" size="sm" leftSection={<ShareNetworkIcon />} loading={sharing} onClick={createShare}>Share</Button>
+          <ActionIcon
             className="mobile-vault-action"
-            size="sm"
-            shape="square"
-            variant="ghost"
-            icon={ShareNetworkIcon}
+            size="lg"
+            variant="default"
             loading={sharing}
             aria-label={`Share ${displayTitle}`}
             onClick={createShare}
-          />
-          <Button
-            className="vault-detail-toggle"
-            size="sm"
-            shape="square"
-            variant="ghost"
-            icon={CaretDownIcon}
-            data-state={detailsOpen ? "open" : "closed"}
-            aria-label={detailsOpen ? "Hide details" : "Show details"}
-            aria-expanded={detailsOpen}
-            aria-controls={detailPanelId}
-            onClick={() => setDetailsOpen((open) => !open)}
-          />
-          <DropdownMenu>
-            <DropdownMenu.Trigger
-              render={
-                <Button
-                  size="sm"
-                  shape="square"
-                  variant="ghost"
-                  icon={DotsThreeVerticalIcon}
-                  aria-label={`More actions for ${displayTitle}`}
-                />
-              }
-            />
-            <DropdownMenu.Content>
-              <DropdownMenu.Item icon={KeyIcon} disabled={loadingShares} onClick={toggleShares}>
+          >
+            <ShareNetworkIcon />
+          </ActionIcon>
+          <Menu width={236} position="bottom-end" offset={8}>
+            <Menu.Target>
+              <ActionIcon className="vault-more-action" size="md" variant="default" aria-label={`More actions for ${displayTitle}`}>
+                <DotsThreeIcon />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown className="vault-actions-menu">
+              <Menu.Item leftSection={<KeyIcon />} disabled={loadingShares} onClick={toggleShares}>
                 {loadingShares ? "Loading links…" : shares === null ? "Manage links" : "Hide links"}
-              </DropdownMenu.Item>
+              </Menu.Item>
               {!fileItem && (
-                <DropdownMenu.Item icon={PaperclipIcon} disabled={loadingFiles} onClick={toggleFiles}>
+                <Menu.Item leftSection={<PaperclipIcon />} disabled={loadingFiles} onClick={toggleFiles}>
                   {loadingFiles ? "Loading attachments…" : attachments === null ? "Attachments" : "Hide attachments"}
-                </DropdownMenu.Item>
+                </Menu.Item>
               )}
-              <DropdownMenu.Separator />
-              <DropdownMenu.Item icon={TrashIcon} variant="danger" onClick={onDelete}>
+              <Menu.Divider />
+              <Menu.Item leftSection={<TrashIcon />} color="red" onClick={onDelete}>
                 Delete {fileItem ? "file drop" : "paste"}
-              </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu>
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
         </div>
       </div>
 
@@ -262,8 +289,8 @@ export function PasteCard({
                   />
                   <Button
                     size="sm"
-                    variant="primary"
-                    icon={generated.copied ? CheckIcon : CopyIcon}
+                    variant="filled"
+                    leftSection={generated.copied ? <CheckIcon /> : <CopyIcon />}
                     onClick={() => copyShareLink(generated)}
                   >
                     {generated.copied ? "Copied" : "Copy link"}
@@ -278,9 +305,10 @@ export function PasteCard({
               <span>{formatExpiry(share.expiresAt)}</span>
               <Button
                 size="xs"
-                variant="secondary-destructive"
+                variant="subtle"
+                color="rust"
                 loading={revokingShareId === share.id}
-                onClick={() => revokeShare(share.id)}
+                onClick={() => requestShareRevoke(share)}
               >
                 Revoke
               </Button>
@@ -305,12 +333,85 @@ export function PasteCard({
             downloadEndpoint={(attachment) => `/api/pastes/${paste.stored.id}/files/${attachment.stored.id}/content`}
             emptyMessage={fileItem ? "No files remain in this drop." : "No files attached."}
             id={fileItem ? detailPanelId : filePanelId}
-            onDelete={fileItem && attachments.length <= 1 ? undefined : removeFile}
+            onDelete={fileItem && attachments.length <= 1 ? undefined : requestFileRemoval}
             onError={setPanelError}
             title={fileItem ? null : "Attachments"}
           />
         </Suspense>
       )}
-    </LayerCard>
+      </Paper>
+
+      <Modal
+        centered
+        opened={attachmentRemoveOpened}
+        onClose={() => {
+          if (!removingAttachment) setAttachmentRemoveOpened(false);
+        }}
+        closeOnClickOutside={!removingAttachment}
+        closeOnEscape={!removingAttachment}
+        withCloseButton={!removingAttachment}
+        title="Remove attachment?"
+      >
+        <Stack gap="md">
+          <Text size="sm">
+            Remove “{attachmentToRemove?.metadata.name}” from {fileItem ? "this file drop" : `paste “${displayTitle}”`}? The encrypted file and its stored data will be permanently deleted. This cannot be undone.
+          </Text>
+          {panelError && <Alert color="rust" title="Could not remove attachment">{panelError}</Alert>}
+          <Group justify="flex-end" gap="sm">
+            <Button
+              data-autofocus
+              disabled={removingAttachment}
+              onClick={() => setAttachmentRemoveOpened(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              color="rust"
+              variant="filled"
+              loading={removingAttachment}
+              onClick={() => void removeFile()}
+            >
+              Remove attachment
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <Modal
+        centered
+        opened={revokeOpened}
+        onClose={() => {
+          if (!revokingSelectedShare) setRevokeOpened(false);
+        }}
+        closeOnClickOutside={!revokingSelectedShare}
+        closeOnEscape={!revokingSelectedShare}
+        withCloseButton={!revokingSelectedShare}
+        title="Revoke share link?"
+      >
+        <Stack gap="md">
+          <Text size="sm">
+            Revoke encrypted share link {shareToRevoke ? `${shareToRevoke.id.slice(0, 10)}…` : ""}? Anyone using it will immediately lose access. The link cannot be restored.
+          </Text>
+          {panelError && <Alert color="rust" title="Could not revoke link">{panelError}</Alert>}
+          <Group justify="flex-end" gap="sm">
+            <Button
+              data-autofocus
+              disabled={revokingSelectedShare}
+              onClick={() => setRevokeOpened(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              color="rust"
+              variant="filled"
+              loading={revokingSelectedShare}
+              onClick={() => void revokeShareLink()}
+            >
+              Revoke link
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </>
   );
 }

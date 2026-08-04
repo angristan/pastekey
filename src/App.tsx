@@ -1,3 +1,4 @@
+import { Button } from "@mantine/core";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { CenteredStatus } from "./components/CenteredStatus";
@@ -113,7 +114,7 @@ function VaultApp() {
           <div className="startup-error" role="alert">
             <h1>Pastekey could not open</h1>
             <p>{error}</p>
-            <button type="button" onClick={() => void loadStartup()}>Retry</button>
+            <Button variant="filled" onClick={() => void loadStartup()}>Retry</Button>
           </div>
         </main>
       );

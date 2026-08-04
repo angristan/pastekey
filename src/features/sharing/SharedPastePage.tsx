@@ -1,6 +1,4 @@
-import "@cloudflare/kumo/styles/standalone";
-import { Button } from "@cloudflare/kumo/components/button";
-import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Button, Paper } from "@mantine/core";
 import {
   ArrowSquareOutIcon,
   CheckIcon,
@@ -9,7 +7,7 @@ import {
   LockKeyIcon,
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Brand, GitHubLink } from "../../components/Brand";
+import { AppearanceControls, Brand, GitHubLink } from "../../components/Brand";
 import { CenteredStatus } from "../../components/CenteredStatus";
 import { browserRuntime } from "../../effect/runtime";
 import type { UnlockedAttachment } from "../../lib/attachments";
@@ -75,20 +73,21 @@ export function SharedPastePage({ shareId }: { shareId: string }) {
         <a href="/" className="brand-link"><Brand /></a>
         <div className="header-actions">
           <span className="encrypted-state"><LockKeyIcon weight="fill" /> Decrypted locally</span>
+          <AppearanceControls />
           <GitHubLink />
         </div>
       </header>
       {error ? (
-        <LayerCard className="auth-card shared-error">
+        <Paper className="auth-card shared-error">
           <LockKeyIcon size={36} weight="duotone" />
           <h1>Can’t open this share</h1>
           <p>{error}</p>
           <Button onClick={() => { window.location.href = "/"; }}>Go to Pastekey</Button>
-        </LayerCard>
+        </Paper>
       ) : !payload ? (
         <CenteredStatus label="Decrypting shared item…" />
       ) : (
-        <LayerCard className="shared-card">
+        <Paper className="shared-card">
           <div className="shared-heading">
             <div>
               <p className="eyebrow">{fileItem ? "Encrypted file drop" : "Encrypted shared paste"}</p>
@@ -101,7 +100,7 @@ export function SharedPastePage({ shareId }: { shareId: string }) {
               </p>
             </div>
             {!fileItem && (
-              <Button variant="primary" icon={copied ? CheckIcon : CopyIcon} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
+              <Button variant="filled" leftSection={copied ? <CheckIcon /> : <CopyIcon />} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
             )}
           </div>
           {panelError && <div className="share-error">{panelError}</div>}
@@ -123,7 +122,7 @@ export function SharedPastePage({ shareId }: { shareId: string }) {
             <span><KeyIcon /> End-to-end encrypted. Pastekey can’t read this {fileItem ? "file drop" : "paste"}.</span>
             <a href="/" className="text-link">Create your own <ArrowSquareOutIcon /></a>
           </footer>
-        </LayerCard>
+        </Paper>
       )}
     </main>
   );

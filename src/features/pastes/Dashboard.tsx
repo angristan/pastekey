@@ -1,10 +1,18 @@
-import "@cloudflare/kumo/styles/standalone";
-import { Banner } from "@cloudflare/kumo/components/banner";
-import { Button } from "@cloudflare/kumo/components/button";
-import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import {
-  CheckIcon,
+  Alert,
+  Button,
+  Group,
+  Modal,
+  Paper,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput,
+  UnstyledButton,
+} from "@mantine/core";
+import {
   FileTextIcon,
+  GithubLogoIcon,
   KeyIcon,
   LockKeyIcon,
   PlusIcon,
@@ -14,7 +22,7 @@ import {
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
-import { Brand, GitHubLink } from "../../components/Brand";
+import { AppearanceControls, Brand } from "../../components/Brand";
 import { CenteredStatus } from "../../components/CenteredStatus";
 import { browserRuntime, requestApi } from "../../effect/runtime";
 import { jsonBody } from "../../lib/api";
@@ -55,8 +63,14 @@ export function Dashboard({
   const [failedPasteCount, setFailedPasteCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [creator, setCreator] = useState<ItemKind | "choose" | null>(null);
+  const [view, setView] = useState<"vault" | "settings">("vault");
   const [addingPasskey, setAddingPasskey] = useState(false);
+  const [accountDeleteOpened, setAccountDeleteOpened] = useState(false);
+  const [accountDeleteConfirmation, setAccountDeleteConfirmation] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [pasteDeleteOpened, setPasteDeleteOpened] = useState(false);
+  const [pasteToDelete, setPasteToDelete] = useState<UnlockedPaste | null>(null);
+  const [deletingPaste, setDeletingPaste] = useState(false);
   const loadController = useRef<AbortController | null>(null);
 
   const loadPastes = useCallback(async () => {
@@ -90,14 +104,24 @@ export function Dashboard({
     return () => loadController.current?.abort();
   }, [loadPastes]);
 
-  async function deletePaste(paste: UnlockedPaste) {
-    const noun = itemKindOf(paste.payload) === "files" ? "file drop" : "paste";
-    if (!window.confirm(`Delete ${noun} “${paste.payload.title || "Untitled"}”? This cannot be undone.`)) return;
+  function openPasteDelete(paste: UnlockedPaste) {
+    setError(null);
+    setPasteToDelete(paste);
+    setPasteDeleteOpened(true);
+  }
+
+  async function deletePaste() {
+    if (!pasteToDelete || deletingPaste) return;
+    setDeletingPaste(true);
+    setError(null);
     try {
-      await requestApi(`/api/pastes/${paste.stored.id}`, NoContentResponse, { method: "DELETE" });
-      setPastes((current) => current.filter((item) => item.stored.id !== paste.stored.id));
+      await requestApi(`/api/pastes/${pasteToDelete.stored.id}`, NoContentResponse, { method: "DELETE" });
+      setPastes((current) => current.filter((item) => item.stored.id !== pasteToDelete.stored.id));
+      setPasteDeleteOpened(false);
     } catch (cause) {
       setError(messageOf(cause));
+    } finally {
+      setDeletingPaste(false);
     }
   }
 
@@ -109,17 +133,20 @@ export function Dashboard({
       ...jsonBody(share.write),
     });
     const url = `${window.location.origin}/s/${share.write.id}#${share.secret}`;
-    setNotice("Encrypted link created. Copy it from the open link panel before leaving this page.");
     return {
       share: { id: created.id, createdAt: created.createdAt, expiresAt: share.write.expiresAt },
       url,
     };
   }
 
-  async function deleteAccount() {
-    if (!window.confirm("Permanently delete this account, every encrypted item, every file, and every share?")) return;
-    if (window.prompt('Type "DELETE" to confirm. This cannot be undone.') !== "DELETE") return;
+  function openAccountDelete() {
+    setError(null);
+    setAccountDeleteConfirmation("");
+    setAccountDeleteOpened(true);
+  }
 
+  async function deleteAccount() {
+    if (accountDeleteConfirmation !== "DELETE" || deletingAccount) return;
     setDeletingAccount(true);
     setError(null);
     try {
@@ -129,10 +156,11 @@ export function Dashboard({
         throw new Error("The selected passkey belongs to another account");
       }
       await requestApi("/api/account", AccountDeletionResponse, { method: "DELETE" });
-      window.alert("Account deletion started. Access has been revoked and encrypted storage is being removed.");
+      setAccountDeleteOpened(false);
       onAccountDeleted();
     } catch (cause) {
       setError(messageOf(cause));
+    } finally {
       setDeletingAccount(false);
     }
   }
@@ -152,28 +180,75 @@ export function Dashboard({
     }
   }
 
+  const pasteDeleteNoun = pasteToDelete && itemKindOf(pasteToDelete.payload) === "files" ? "file drop" : "paste";
+  const pasteDeleteTitle = pasteToDelete?.payload.title || "Untitled";
+
+  const feedback = (
+    <>
+      {error && <Alert className="dashboard-banner" color="rust" title="Vault action failed">{error}</Alert>}
+      {notice && (
+        <Alert
+          className="dashboard-banner"
+          color="sage"
+          title="Vault updated"
+          role="status"
+          withCloseButton
+          closeButtonLabel="Dismiss notification"
+          onClose={() => setNotice(null)}
+        >
+          {notice}
+        </Alert>
+      )}
+    </>
+  );
+
   return (
     <main className="app-shell">
       <header className="app-header">
         <Brand />
         <div className="header-actions">
-          <span className="encrypted-state"><CheckIcon weight="bold" /> Vault unlocked</span>
-          <Button className="desktop-add-passkey" size="sm" icon={KeyIcon} loading={addingPasskey} onClick={addPasskey}>Add passkey</Button>
-          <GitHubLink />
-          <Button size="sm" variant="ghost" icon={SignOutIcon} disabled={creator !== null} onClick={onLogout}>Sign out</Button>
+          <SegmentedControl
+            className="dashboard-view-switcher"
+            aria-label="Dashboard view"
+            size="sm"
+            value={view}
+            data={[
+              { value: "vault", label: "Vault" },
+              { value: "settings", label: "Settings", disabled: creator !== null },
+            ]}
+            onChange={(value) => setView(value as "vault" | "settings")}
+          />
+          <AppearanceControls />
         </div>
       </header>
 
+      {view === "settings" ? (
+        <>
+          <section className="settings-head">
+            <h1>Settings</h1>
+            <p>Manage this browser, your passkeys, and your account.</p>
+          </section>
+          {feedback}
+          <SettingsPage
+            passkeyCount={me.passkeys?.length ?? 1}
+            addingPasskey={addingPasskey}
+            deletingAccount={deletingAccount}
+            onAddPasskey={addPasskey}
+            onDeleteAccount={openAccountDelete}
+            onLogout={onLogout}
+          />
+        </>
+      ) : (
+        <>
       <section className="dashboard-head">
         <div>
-          <p className="eyebrow">Your encrypted vault</p>
           <h1>Vault</h1>
           <p>{pastes.length} encrypted {pastes.length === 1 ? "item" : "items"} · {me.passkeys?.length ?? 1} passkey</p>
         </div>
         <Button
-          variant="primary"
+          variant="filled"
           size="lg"
-          icon={PlusIcon}
+          leftSection={<PlusIcon />}
           disabled={creator !== null}
           onClick={() => setCreator("choose")}
         >
@@ -181,38 +256,30 @@ export function Dashboard({
         </Button>
       </section>
 
-      {error && <Banner className="dashboard-banner" variant="error" title="Something went wrong" description={error} />}
-      {notice && (
-        <Banner
-          className="dashboard-banner"
-          title="Done"
-          description={notice}
-          action={<Button size="sm" variant="ghost" onClick={() => setNotice(null)}>Dismiss</Button>}
-        />
-      )}
+      {feedback}
 
       {creator === "choose" && (
-        <LayerCard className="create-picker">
+        <Paper className="create-picker">
           <div className="create-picker-heading">
             <div>
               <h2>Create something encrypted</h2>
               <p>Choose what you want to share. You can change your mind before saving.</p>
             </div>
-            <Button variant="ghost" onClick={() => setCreator(null)}>Cancel</Button>
+            <Button variant="subtle" onClick={() => setCreator(null)}>Cancel</Button>
           </div>
           <div className="create-choice-grid">
-            <button type="button" onClick={() => setCreator("paste")}>
+            <UnstyledButton type="button" onClick={() => setCreator("paste")}>
               <FileTextIcon size={28} weight="duotone" />
               <strong>Text paste</strong>
               <span>Share text or code, with optional file attachments.</span>
-            </button>
-            <button type="button" onClick={() => setCreator("files")}>
+            </UnstyledButton>
+            <UnstyledButton type="button" onClick={() => setCreator("files")}>
               <UploadSimpleIcon size={28} weight="duotone" />
               <strong>File drop</strong>
               <span>Share one or more files without creating a paste.</span>
-            </button>
+            </UnstyledButton>
           </div>
-        </LayerCard>
+        </Paper>
       )}
 
       {(creator === "paste" || creator === "files") && (
@@ -237,54 +304,203 @@ export function Dashboard({
           <CenteredStatus label="Decrypting your items…" compact />
         ) : pastes.length === 0 ? (
           creator === null ? failedPasteCount > 0 ? (
-            <LayerCard className="empty-card">
+            <Paper className="empty-card">
               <LockKeyIcon size={32} weight="duotone" />
               <h2>Your items could not be decrypted</h2>
               <p>The encrypted records were left unchanged. Retry in case this was a temporary browser problem.</p>
-              <Button variant="primary" onClick={() => void loadPastes()}>Retry decryption</Button>
-            </LayerCard>
+              <Button variant="filled" onClick={() => void loadPastes()}>Retry decryption</Button>
+            </Paper>
           ) : (
-            <LayerCard className="empty-card">
+            <Paper className="empty-card">
               <LockKeyIcon size={32} weight="duotone" />
               <h2>Your vault is empty</h2>
               <p>Create a text paste or file drop. Everything is encrypted before it leaves your browser.</p>
-              <Button variant="primary" icon={PlusIcon} onClick={() => setCreator("choose")}>Create your first item</Button>
-            </LayerCard>
+              <Button variant="filled" leftSection={<PlusIcon />} onClick={() => setCreator("choose")}>Create your first item</Button>
+            </Paper>
           ) : null
         ) : (
           pastes.map((paste) => (
-            <PasteCard key={paste.stored.id} paste={paste} onShare={() => sharePaste(paste)} onDelete={() => deletePaste(paste)} />
+            <PasteCard key={paste.stored.id} paste={paste} onShare={() => sharePaste(paste)} onDelete={() => openPasteDelete(paste)} />
           ))
         )}
       </section>
 
-      <section className="mobile-passkey-management" aria-label="Passkey management">
-        <div>
-          <strong>Backup passkey</strong>
-          <span>Add another way to unlock this vault.</span>
-        </div>
-        <Button size="sm" icon={KeyIcon} loading={addingPasskey} onClick={addPasskey}>
-          Add backup passkey
-        </Button>
-      </section>
+        </>
+      )}
 
-      <section className="account-management" aria-label="Account management">
-        <div>
-          <strong>Delete account</strong>
-          <span>Permanently revoke access and remove all encrypted data.</span>
-        </div>
-        <Button
-          className="delete-account-button"
-          size="sm"
-          variant="ghost"
-          icon={TrashIcon}
-          loading={deletingAccount}
-          disabled={creator !== null}
-          onClick={deleteAccount}
+      <Modal
+        centered
+        opened={pasteDeleteOpened}
+        onClose={() => {
+          if (!deletingPaste) setPasteDeleteOpened(false);
+        }}
+        closeOnClickOutside={!deletingPaste}
+        closeOnEscape={!deletingPaste}
+        withCloseButton={!deletingPaste}
+        title={`Delete ${pasteDeleteNoun}?`}
+      >
+        <Stack gap="md">
+          <Text size="sm">
+            Delete {pasteDeleteNoun} “{pasteDeleteTitle}”? The encrypted item, its files, and its share links will be permanently removed. This cannot be undone.
+          </Text>
+          {error && <Alert color="rust" title="Could not delete item">{error}</Alert>}
+          <Group justify="flex-end" gap="sm">
+            <Button
+              data-autofocus
+              disabled={deletingPaste}
+              onClick={() => setPasteDeleteOpened(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              color="rust"
+              variant="filled"
+              loading={deletingPaste}
+              onClick={() => void deletePaste()}
+            >
+              Delete {pasteDeleteNoun}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <Modal
+        centered
+        opened={accountDeleteOpened}
+        onClose={() => {
+          if (!deletingAccount) setAccountDeleteOpened(false);
+        }}
+        closeOnClickOutside={!deletingAccount}
+        closeOnEscape={!deletingAccount}
+        withCloseButton={!deletingAccount}
+        title="Permanently delete account?"
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void deleteAccount();
+          }}
         >
-          Delete account
-        </Button>
-      </section>
+          <Stack gap="md">
+            <Text size="sm">
+              This revokes account access and permanently removes every encrypted paste, file drop, attachment, and share link. This cannot be undone.
+            </Text>
+            <TextInput
+              data-autofocus
+              label="Type DELETE to confirm"
+              description="The confirmation is case-sensitive. Your passkey will be verified next."
+              value={accountDeleteConfirmation}
+              disabled={deletingAccount}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setAccountDeleteConfirmation(event.currentTarget.value)}
+            />
+            {error && <Alert color="rust" title="Could not delete account">{error}</Alert>}
+            <Group justify="flex-end" gap="sm">
+              <Button
+                type="button"
+                disabled={deletingAccount}
+                onClick={() => setAccountDeleteOpened(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                color="rust"
+                variant="filled"
+                loading={deletingAccount}
+                disabled={accountDeleteConfirmation !== "DELETE"}
+              >
+                Delete account
+              </Button>
+            </Group>
+          </Stack>
+        </form>
+      </Modal>
+
+      <footer className="dashboard-footer">
+        <a href="https://github.com/angristan/pastekey" target="_blank" rel="noreferrer">
+          <GithubLogoIcon aria-hidden="true" />
+          <span>Source on GitHub</span>
+        </a>
+      </footer>
     </main>
+  );
+}
+
+function SettingsPage({
+  passkeyCount,
+  addingPasskey,
+  deletingAccount,
+  onAddPasskey,
+  onDeleteAccount,
+  onLogout,
+}: {
+  passkeyCount: number;
+  addingPasskey: boolean;
+  deletingAccount: boolean;
+  onAddPasskey: () => Promise<void>;
+  onDeleteAccount: () => void;
+  onLogout: () => Promise<void>;
+}) {
+  return (
+    <div className="settings-stack">
+      <Paper className="settings-panel">
+        <section className="settings-group" aria-labelledby="security-settings-heading">
+          <div className="settings-section-heading">
+            <h2 id="security-settings-heading">Security</h2>
+            <p>Passkeys are the only way to unlock this vault.</p>
+          </div>
+          <div className="settings-section">
+            <div className="settings-row">
+              <div>
+                <strong>Passkeys</strong>
+                <span>{passkeyCount} registered · Add a backup before you need it.</span>
+              </div>
+              <Button className="settings-action" size="sm" leftSection={<KeyIcon />} loading={addingPasskey} onClick={() => void onAddPasskey()}>
+                Add backup passkey
+              </Button>
+            </div>
+          </div>
+        </section>
+      </Paper>
+
+      <Paper className="settings-panel">
+        <section className="settings-group" aria-labelledby="account-settings-heading">
+          <div className="settings-section-heading">
+            <h2 id="account-settings-heading">Account</h2>
+            <p>Session and account-level actions.</p>
+          </div>
+          <div className="settings-section">
+            <div className="settings-row">
+              <div>
+                <strong>Sign out</strong>
+                <span>Lock this browser without deleting encrypted data.</span>
+              </div>
+              <Button className="settings-action" size="sm" leftSection={<SignOutIcon />} onClick={() => void onLogout()}>
+                Sign out
+              </Button>
+            </div>
+            <div className="settings-row settings-danger-row">
+              <div>
+                <strong>Delete account</strong>
+                <span>Permanently revoke access and remove all encrypted data.</span>
+              </div>
+              <Button
+                className="settings-action delete-account-button"
+                size="sm"
+                variant="subtle"
+                color="rust"
+                leftSection={<TrashIcon />}
+                loading={deletingAccount}
+                onClick={onDeleteAccount}
+              >
+                Delete account
+              </Button>
+            </div>
+          </div>
+        </section>
+      </Paper>
+    </div>
   );
 }

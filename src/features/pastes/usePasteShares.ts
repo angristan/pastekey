@@ -71,15 +71,16 @@ export function usePasteShares({
   }
 
   async function revoke(id: string) {
-    if (!window.confirm("Revoke this share link? Anyone using it will immediately lose access.")) return;
     onError(null);
     setRevokingId(id);
     try {
       await requestApi(`/api/pastes/${pasteId}/shares/${id}`, NoContentResponse, { method: "DELETE" });
       setShares((current) => current?.filter((item) => item.id !== id) ?? []);
       setGeneratedShares((current) => current.filter(({ shareId }) => shareId !== id));
+      return true;
     } catch (cause) {
       onError(messageOf(cause));
+      return false;
     } finally {
       setRevokingId(null);
     }

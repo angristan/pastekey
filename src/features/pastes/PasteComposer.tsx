@@ -1,9 +1,18 @@
-import { Badge } from "@cloudflare/kumo/components/badge";
-import { Banner } from "@cloudflare/kumo/components/banner";
-import { Button } from "@cloudflare/kumo/components/button";
-import { Input, Textarea } from "@cloudflare/kumo/components/input";
-import { LayerCard } from "@cloudflare/kumo/components/layer-card";
-import { Select } from "@cloudflare/kumo/components/select";
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Button,
+  Group,
+  Modal,
+  Paper,
+  Progress,
+  Select,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+} from "@mantine/core";
 import { ArrowClockwiseIcon, FileIcon, LockKeyIcon, PaperclipIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 
@@ -40,6 +49,7 @@ export function PasteComposer({
   const [expiry, setExpiry] = useState<Expiry>("week");
   const [showAttachments, setShowAttachments] = useState(kind === "files");
   const [saving, setSaving] = useState(false);
+  const [discardOpened, setDiscardOpened] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const {
@@ -179,19 +189,24 @@ export function PasteComposer({
     }
   }
 
-  async function cancel() {
+  function requestCancel() {
     if (saving) return;
     if (!uploadSession) {
       onCancel();
       return;
     }
-    if (!window.confirm("Discard this unfinished upload and delete files that already uploaded?")) return;
+    setError(null);
+    setDiscardOpened(true);
+  }
 
+  async function discardUpload() {
+    if (!uploadSession || saving) return;
     setSaving(true);
     setError(null);
     try {
       await discardUploadSession(uploadSession.pasteId);
       finishSession();
+      setDiscardOpened(false);
       onCancel();
     } catch (cause) {
       setError(messageOf(cause));
@@ -201,7 +216,8 @@ export function PasteComposer({
   }
 
   return (
-    <LayerCard className="composer-card">
+    <>
+      <Paper className="composer-card">
       <form onSubmit={submit}>
         <div className="composer-heading">
           <div>
@@ -212,9 +228,9 @@ export function PasteComposer({
           </div>
           <Badge>Local encryption</Badge>
         </div>
-        {error && <Banner variant="error" description={error} />}
+        {error && <Alert color="rust" title="Could not continue">{error}</Alert>}
         <div className={`composer-grid${kind === "files" ? " file-composer-grid" : ""}`}>
-          <Input
+          <TextInput
             label="Title"
             placeholder={kind === "files" ? "Design assets (optional)" : "Deploy notes"}
             value={title}
@@ -223,31 +239,35 @@ export function PasteComposer({
             maxLength={120}
           />
           {kind === "paste" && (
-            <Select<string>
+            <Select
               label="Format"
               value={language}
+              data={[
+                { value: "text", label: "Plain text" },
+                { value: "javascript", label: "JavaScript" },
+                { value: "typescript", label: "TypeScript" },
+                { value: "json", label: "JSON" },
+                { value: "shell", label: "Shell" },
+                { value: "markdown", label: "Markdown" },
+              ]}
               disabled={saving || Boolean(uploadSession)}
-              onValueChange={(value) => value && setLanguage(value)}
-            >
-              <Select.Option value="text">Plain text</Select.Option>
-              <Select.Option value="javascript">JavaScript</Select.Option>
-              <Select.Option value="typescript">TypeScript</Select.Option>
-              <Select.Option value="json">JSON</Select.Option>
-              <Select.Option value="shell">Shell</Select.Option>
-              <Select.Option value="markdown">Markdown</Select.Option>
-            </Select>
+              allowDeselect={false}
+              onChange={(value) => value && setLanguage(value)}
+            />
           )}
-          <Select<Expiry>
+          <Select
             label="Expires"
             value={expiry}
+            data={[
+              { value: "hour", label: "1 hour" },
+              { value: "day", label: "1 day" },
+              { value: "week", label: "1 week" },
+              { value: "never", label: "Never" },
+            ]}
             disabled={saving || Boolean(uploadSession)}
-            onValueChange={(value) => value && setExpiry(value)}
-          >
-            <Select.Option value="hour">1 hour</Select.Option>
-            <Select.Option value="day">1 day</Select.Option>
-            <Select.Option value="week">1 week</Select.Option>
-            <Select.Option value="never">Never</Select.Option>
-          </Select>
+            allowDeselect={false}
+            onChange={(value) => value && setExpiry(value as Expiry)}
+          />
         </div>
         {kind === "paste" && (
           <Textarea
@@ -263,7 +283,7 @@ export function PasteComposer({
         )}
         {kind === "paste" && !showAttachments && (
           <div className="optional-attachments">
-            <Button type="button" variant="ghost" icon={PaperclipIcon} onClick={() => setShowAttachments(true)}>
+            <Button type="button" variant="subtle" leftSection={<PaperclipIcon />} onClick={() => setShowAttachments(true)}>
               Attach files (optional)
             </Button>
           </div>
@@ -304,7 +324,7 @@ export function PasteComposer({
                       <span>{selected.file.name}</span>
                       <small title={selected.error}>{formatBytes(selected.file.size)} · {fileStatus(selected)}</small>
                       {(selected.phase === "uploading" || selected.phase === "retrying") && (
-                        <progress max={100} value={selected.progress} aria-label={`${selected.file.name} upload progress`} />
+                        <Progress value={selected.progress} aria-label={`${selected.file.name} upload progress`} />
                       )}
                     </div>
                     <div className="selected-file-actions">
@@ -312,8 +332,8 @@ export function PasteComposer({
                         <Button
                           type="button"
                           size="xs"
-                          variant="secondary"
-                          icon={ArrowClockwiseIcon}
+                          variant="light"
+                          leftSection={<ArrowClockwiseIcon />}
                           disabled={saving}
                           onClick={() => retryFiles([selected])}
                         >
@@ -321,16 +341,16 @@ export function PasteComposer({
                         </Button>
                       )}
                       {!uploadSession && (
-                        <Button
+                        <ActionIcon
                           type="button"
-                          size="xs"
-                          shape="square"
-                          variant="ghost"
-                          icon={XIcon}
+                          size="lg"
+                          variant="subtle"
                           disabled={saving}
                           aria-label={`Remove ${selected.file.name}`}
                           onClick={() => removeFile(selected.id)}
-                        />
+                        >
+                          <XIcon />
+                        </ActionIcon>
                       )}
                     </div>
                   </div>
@@ -342,12 +362,12 @@ export function PasteComposer({
         <div className="composer-actions">
           <span><LockKeyIcon /> Encrypted with a new per-item key</span>
           <div>
-            <Button type="button" variant="ghost" disabled={saving} onClick={cancel}>
+            <Button type="button" variant="subtle" disabled={saving} onClick={requestCancel}>
               {uploadSession ? "Discard upload" : "Cancel"}
             </Button>
             <Button
               type="submit"
-              variant="primary"
+              variant="filled"
               loading={saving}
               disabled={Boolean(uploadSession && !files.some((selected) => selected.phase === "error"))}
             >
@@ -356,7 +376,44 @@ export function PasteComposer({
           </div>
         </div>
       </form>
-    </LayerCard>
+      </Paper>
+
+      <Modal
+        centered
+        opened={discardOpened}
+        onClose={() => {
+          if (!saving) setDiscardOpened(false);
+        }}
+        closeOnClickOutside={!saving}
+        closeOnEscape={!saving}
+        withCloseButton={!saving}
+        title={`Discard unfinished ${kind === "files" ? "file drop" : "paste"}?`}
+      >
+        <Stack gap="md">
+          <Text size="sm">
+            This will permanently delete the unfinished encrypted {kind === "files" ? "file drop" : "paste"} and every file that already uploaded. This cannot be undone.
+          </Text>
+          {error && <Alert color="rust" title="Could not discard upload">{error}</Alert>}
+          <Group justify="flex-end" gap="sm">
+            <Button
+              data-autofocus
+              disabled={saving}
+              onClick={() => setDiscardOpened(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              color="rust"
+              variant="filled"
+              loading={saving}
+              onClick={() => void discardUpload()}
+            >
+              Discard upload
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </>
   );
 }
 

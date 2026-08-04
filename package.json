@@ -22,7 +22,8 @@
     "smoke:production": "bun scripts/smoke.ts"
   },
   "dependencies": {
-    "@cloudflare/kumo": "2.7.0",
+    "@mantine/core": "9.5.1",
+    "@mantine/hooks": "9.5.1",
     "@phosphor-icons/react": "2.1.10",
     "@simplewebauthn/server": "13.3.2",
     "effect": "4.0.0-beta.97",
@@ -43,6 +44,7 @@
     "wrangler": "4.113.0"
   },
   "overrides": {
+    "postcss": "8.5.25",
     "sharp": "0.35.3"
   }
 }

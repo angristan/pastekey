@@ -1,4 +1,4 @@
-import { Button } from "@cloudflare/kumo/components/button";
+import { Button } from "@mantine/core";
 import { DownloadSimpleIcon, EyeIcon, FileIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -174,8 +174,8 @@ function AttachmentRow({
           {kind && (
             <Button
               size={buttonSize}
-              variant="ghost"
-              icon={preview ? XIcon : EyeIcon}
+              variant="subtle"
+              leftSection={preview ? <XIcon /> : <EyeIcon />}
               loading={loadingPreview}
               onClick={togglePreview}
             >
@@ -184,7 +184,7 @@ function AttachmentRow({
           )}
           <Button
             size={buttonSize}
-            icon={DownloadSimpleIcon}
+            leftSection={<DownloadSimpleIcon />}
             loading={downloading}
             onClick={download}
           >
@@ -193,7 +193,8 @@ function AttachmentRow({
           {onDelete && (
             <Button
               size={buttonSize}
-              variant="secondary-destructive"
+              variant="subtle"
+              color="rust"
               loading={deleting}
               aria-label={`Remove ${attachment.metadata.name}`}
               onClick={remove}

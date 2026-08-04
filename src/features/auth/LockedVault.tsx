@@ -1,8 +1,7 @@
-import "@cloudflare/kumo/styles/standalone";
-import { Banner } from "@cloudflare/kumo/components/banner";
-import { Button } from "@cloudflare/kumo/components/button";
-import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Alert, Button, Paper } from "@mantine/core";
 import { FingerprintIcon, LockKeyIcon } from "@phosphor-icons/react";
+
+import { AppearanceControls } from "../../components/Brand";
 
 export function LockedVault({
   busy,
@@ -17,16 +16,17 @@ export function LockedVault({
 }) {
   return (
     <main className="center-page">
-      <LayerCard className="auth-card">
+      <div className="center-page-toolbar"><AppearanceControls /></div>
+      <Paper className="auth-card">
         <div className="auth-icon"><LockKeyIcon size={34} weight="duotone" /></div>
         <h1>Vault locked</h1>
         <p>Your session is active, but your encryption key only exists after passkey verification.</p>
-        {error && <Banner variant="error" description={error} />}
-        <Button variant="primary" size="lg" icon={FingerprintIcon} loading={busy} onClick={onUnlock}>
+        {error && <Alert color="rust" title="Could not unlock">{error}</Alert>}
+        <Button variant="filled" size="lg" leftSection={<FingerprintIcon />} loading={busy} onClick={onUnlock}>
           Unlock with passkey
         </Button>
-        <Button variant="ghost" onClick={onLogout}>Sign out instead</Button>
-      </LayerCard>
+        <Button variant="subtle" onClick={onLogout}>Sign out instead</Button>
+      </Paper>
     </main>
   );
 }
