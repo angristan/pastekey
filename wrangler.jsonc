@@ -34,8 +34,8 @@
   ],
   "routes": [
     {
-      "pattern": "paste.stanislas.cloud",
-      "custom_domain": true
+      "pattern": "paste.stanislas.cloud/*",
+      "zone_name": "stanislas.cloud"
     }
   ],
   "d1_databases": [
